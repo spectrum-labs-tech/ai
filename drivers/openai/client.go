@@ -202,10 +202,12 @@ type CreateBatchRequest struct {
 
 // OpenAIBatchRequestLine is one JSONL line in the batch input file.
 type OpenAIBatchRequestLine struct {
-	CustomID string                 `json:"custom_id"`
-	Method   string                 `json:"method"`
-	URL      string                 `json:"url"`
-	Body     map[string]interface{} `json:"body"`
+	CustomID string `json:"custom_id"`
+	Method   string `json:"method"`
+	URL      string `json:"url"`
+	// Body is the request as built, not a map: a map would sort its keys, and a JSON
+	// schema's property order is the order constrained decoding writes the answer in.
+	Body json.RawMessage `json:"body"`
 }
 
 // OpenAIBatchResultLine is one JSONL line in the batch output or error file.

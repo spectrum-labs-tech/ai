@@ -95,6 +95,10 @@ func TestComplete_APIError(t *testing.T) {
 	}
 }
 
+// orderedSchema lists its properties out of alphabetical order, as a schema that wants the
+// reason written before the verdict does.
+const orderedSchema = `{"type":"object","properties":{"reason":{"type":"string"},"confidence":{"type":"number"}}}`
+
 func TestSubmitBatch(t *testing.T) {
 	t.Parallel()
 	d := newTestDriver(t, ModelOtiumMedium, func(r *http.Request) (*http.Response, error) {
@@ -105,6 +109,11 @@ func TestSubmitBatch(t *testing.T) {
 			if !strings.Contains(string(body), "req-1") {
 				t.Fatalf("multipart body missing custom id: %s", body)
 			}
+			// The schema goes out as the caller wrote it: decoding writes properties in
+			// schema order, so sorting them would change what the model commits to first.
+			if !strings.Contains(string(body), `"schema":`+orderedSchema) {
+				t.Fatalf("batch line does not carry the schema in its own key order: %s", body)
+			}
 			return jsonResp(`{"id":"file-batch","object":"file","bytes":10,"created_at":1,"filename":"otium-batch.jsonl","purpose":"batch"}`), nil
 		case "/v1/batches":
 			return jsonResp(`{"id":"batch-1","object":"batch","endpoint":"/v1/chat/completions","input_file_id":"file-batch","completion_window":"24h","status":"validating","created_at":1,"request_counts":{"total":1,"completed":0,"failed":0}}`), nil
@@ -114,7 +123,7 @@ func TestSubmitBatch(t *testing.T) {
 		}
 	})
 
-	job, err := d.SubmitBatch(t.Context(), []ai.BatchRequest{{CustomID: "req-1", SystemPrompt: "s", UserPrompt: "u", JSONSchema: `{"type":"object"}`}}, ai.BatchOptions{})
+	job, err := d.SubmitBatch(t.Context(), []ai.BatchRequest{{CustomID: "req-1", SystemPrompt: "s", UserPrompt: "u", JSONSchema: orderedSchema}}, ai.BatchOptions{})
 	if err != nil {
 		t.Fatalf("SubmitBatch() error = %v", err)
 	}

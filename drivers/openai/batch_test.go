@@ -15,6 +15,10 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
+// orderedSchema lists its properties out of alphabetical order, as a schema that wants the
+// reason written before the verdict does.
+const orderedSchema = `{"type":"object","properties":{"reason":{"type":"string"},"confidence":{"type":"number"}}}`
+
 func TestSubmitBatch(t *testing.T) {
 	t.Parallel()
 
@@ -39,6 +43,11 @@ func TestSubmitBatch(t *testing.T) {
 			if !strings.Contains(string(body), "req-1") {
 				t.Fatalf("multipart body missing custom id: %s", string(body))
 			}
+			// The schema goes out as the caller wrote it: decoding writes properties in
+			// schema order, so sorting them would change what the model commits to first.
+			if !strings.Contains(string(body), `"schema":`+orderedSchema) {
+				t.Fatalf("batch line does not carry the schema in its own key order: %s", body)
+			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -61,7 +70,7 @@ func TestSubmitBatch(t *testing.T) {
 			CustomID:     "req-1",
 			SystemPrompt: "system",
 			UserPrompt:   "user",
-			JSONSchema:   `{"type":"object"}`,
+			JSONSchema:   orderedSchema,
 		},
 	}, ai.BatchOptions{})
 	if err != nil {

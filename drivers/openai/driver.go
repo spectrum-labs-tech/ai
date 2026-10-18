@@ -176,16 +176,12 @@ func (d *Driver) SubmitBatch(ctx context.Context, requests []ai.BatchRequest, op
 		if err != nil {
 			return nil, fmt.Errorf("openai: marshal batch request %q: %w", req.CustomID, err)
 		}
-		var body map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &body); err != nil {
-			return nil, fmt.Errorf("openai: decode batch request %q: %w", req.CustomID, err)
-		}
 
 		lines = append(lines, OpenAIBatchRequestLine{
 			CustomID: req.CustomID,
 			Method:   "POST",
 			URL:      "/v1/chat/completions",
-			Body:     body,
+			Body:     bodyBytes,
 		})
 	}
 

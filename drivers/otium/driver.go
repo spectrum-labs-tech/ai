@@ -107,15 +107,11 @@ func (d *Driver) SubmitBatch(ctx context.Context, requests []ai.BatchRequest, op
 		if err != nil {
 			return nil, fmt.Errorf("otium: marshal batch request %q: %w", req.CustomID, err)
 		}
-		var body map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &body); err != nil {
-			return nil, fmt.Errorf("otium: decode batch request %q: %w", req.CustomID, err)
-		}
 		if err := enc.Encode(BatchRequestLine{
 			CustomID: req.CustomID,
 			Method:   "POST",
 			URL:      "/v1/chat/completions",
-			Body:     body,
+			Body:     bodyBytes,
 		}); err != nil {
 			return nil, fmt.Errorf("otium: encode batch line %q: %w", req.CustomID, err)
 		}
