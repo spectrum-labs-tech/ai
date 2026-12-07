@@ -3,8 +3,13 @@
 package openai_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
@@ -109,6 +114,70 @@ func TestStreamWithTools_Paid(t *testing.T) {
 			}
 			t.Logf("%s effort=%s: first text %v, total %v, usage %+v",
 				tt.model, tt.effort, firstText.Round(10*time.Millisecond), time.Since(start).Round(10*time.Millisecond), usage)
+		})
+	}
+}
+
+// TestStreamWithTools_Image_Paid sends an image with tools defined to the models a chat
+// product uses for vision turns: the combination of image input, function tools and effort
+// "none" on Chat Completions. The image is generated here and sent inline, so the result
+// does not depend on the API fetching a URL.
+func TestStreamWithTools_Image_Paid(t *testing.T) {
+	t.Parallel()
+
+	apiKey := os.Getenv("OPENAI_API_KEY")
+	if apiKey == "" {
+		t.Fatal("OPENAI_API_KEY env var is required for paid integration tests")
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			img.Set(x, y, color.RGBA{R: 0xff, A: 0xff})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	imageURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	for _, model := range []string{openai.ModelGPT6Sol, openai.ModelGPT6Luna} {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+
+			provider, err := ai.New(&ai.Config{Provider: "openai", APIKey: apiKey, Model: model})
+			if err != nil {
+				t.Fatalf("create provider: %v", err)
+			}
+			defer func() { _ = provider.Close() }()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			answer, err := provider.(ai.StreamingAgentProvider).StreamWithTools(ctx,
+				`Answer with one JSON object: {"response": string}.`,
+				"What single color fills this image? One word.", "",
+				[]ai.ToolDefinition{{
+					Name:        "lookup_price",
+					Description: "Price in USD of a part by SKU.",
+					Parameters:  json.RawMessage(`{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"],"additionalProperties":false}`),
+				}},
+				ai.Options{ReasoningEffort: "none", ImageURL: imageURL},
+				func(_ context.Context, calls []ai.ToolCallRequest) ([]ai.ToolCallResult, error) {
+					results := make([]ai.ToolCallResult, len(calls))
+					for i, c := range calls {
+						results[i] = ai.ToolCallResult{ID: c.ID, Content: `{"error":"not needed"}`}
+					}
+					return results, nil
+				},
+				ai.StreamCallbacks{},
+			)
+			if err != nil {
+				t.Fatalf("StreamWithTools() error = %v", err)
+			}
+			if !strings.Contains(strings.ToLower(answer), "red") {
+				t.Errorf("answer = %q, want it to name red", answer)
+			}
 		})
 	}
 }
