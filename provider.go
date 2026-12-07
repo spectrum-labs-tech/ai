@@ -64,6 +64,11 @@ type Options struct {
 	// message. When set, providers that support vision will send the image
 	// alongside the text prompt. Empty string means no image.
 	ImageURL string
+
+	// ReasoningEffort is how much the model reasons before answering ("none", "low",
+	// "medium", "high"; the values a model accepts are the provider's). Empty sends none,
+	// leaving the model's default. Drivers without such a setting ignore it.
+	ReasoningEffort string
 }
 
 // BatchRequest is one structured completion request inside an asynchronous batch.
@@ -225,6 +230,33 @@ type AgentProvider interface {
 		tools []ToolDefinition,
 		opts Options,
 		execTools func(context.Context, []ToolCallRequest) ([]ToolCallResult, error),
+	) (string, error)
+}
+
+// StreamCallbacks receive the model's answer while it is being generated.
+type StreamCallbacks struct {
+	// Text is called with each piece of the answer, in order. Concatenated, the pieces
+	// are the string the call returns.
+	Text func(delta string)
+	// Discard is called when the text delivered so far was not the answer: the model
+	// wrote it and then called tools. The answer starts again from empty. May be nil.
+	Discard func()
+}
+
+// StreamingAgentProvider is an AgentProvider that can deliver its final answer as it is
+// generated.
+type StreamingAgentProvider interface {
+	AgentProvider
+	// StreamWithTools is CompleteWithTools, with the answer also passed to cb.Text piece
+	// by piece. Callbacks run on the calling goroutine, between tool rounds and never
+	// concurrently with execTools.
+	StreamWithTools(
+		ctx context.Context,
+		systemPrompt, userPrompt, jsonSchema string,
+		tools []ToolDefinition,
+		opts Options,
+		execTools func(context.Context, []ToolCallRequest) ([]ToolCallResult, error),
+		cb StreamCallbacks,
 	) (string, error)
 }
 

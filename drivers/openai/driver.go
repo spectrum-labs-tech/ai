@@ -12,7 +12,18 @@ import (
 )
 
 const (
-	// GPT-5.5 series (latest)
+	// GPT-6 series (latest). Astra is the flagship, then Sol, Terra and Luna, the smallest.
+	ModelGPT62Astra = "gpt-6.2-astra"
+	ModelGPT62Sol   = "gpt-6.2-sol"
+	ModelGPT61Terra = "gpt-6.1-terra"
+	ModelGPT6Luna   = "gpt-6-luna"
+
+	// GPT-5.6 series
+	ModelGPT56Sol   = "gpt-5.6-sol"
+	ModelGPT56Terra = "gpt-5.6-terra"
+	ModelGPT56Luna  = "gpt-5.6-luna"
+
+	// GPT-5.5 series
 	ModelGPT55    = "gpt-5.5"
 	ModelGPT55Pro = "gpt-5.5-pro"
 
@@ -285,6 +296,49 @@ func (d *Driver) CompleteWithTools(
 	opts ai.Options,
 	execTools func(context.Context, []ai.ToolCallRequest) ([]ai.ToolCallResult, error),
 ) (string, error) {
+	return d.toolLoop(ctx, systemPrompt, userPrompt, jsonSchema, tools, opts, execTools, d.client.CreateChatCompletion)
+}
+
+// StreamWithTools is CompleteWithTools with the answer also delivered to cb.Text as it is
+// generated. Tool rounds are streamed too, so text a model writes before calling tools
+// reaches cb.Text and is then taken back with cb.Discard.
+func (d *Driver) StreamWithTools(
+	ctx context.Context,
+	systemPrompt, userPrompt, jsonSchema string,
+	tools []ai.ToolDefinition,
+	opts ai.Options,
+	execTools func(context.Context, []ai.ToolCallRequest) ([]ai.ToolCallResult, error),
+	cb ai.StreamCallbacks,
+) (string, error) {
+	call := func(ctx context.Context, req *ChatCompletionRequest) (*ChatCompletionResponse, error) {
+		sent := false
+		resp, err := d.client.StreamChatCompletion(ctx, req, func(delta string) {
+			sent = true
+			if cb.Text != nil {
+				cb.Text(delta)
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		if sent && len(resp.Choices) > 0 && len(resp.Choices[0].Message.ToolCalls) > 0 && cb.Discard != nil {
+			cb.Discard()
+		}
+		return resp, nil
+	}
+	return d.toolLoop(ctx, systemPrompt, userPrompt, jsonSchema, tools, opts, execTools, call)
+}
+
+// toolLoop runs the agentic loop behind CompleteWithTools and StreamWithTools; call makes
+// one model request.
+func (d *Driver) toolLoop(
+	ctx context.Context,
+	systemPrompt, userPrompt, jsonSchema string,
+	tools []ai.ToolDefinition,
+	opts ai.Options,
+	execTools func(context.Context, []ai.ToolCallRequest) ([]ai.ToolCallResult, error),
+	call func(context.Context, *ChatCompletionRequest) (*ChatCompletionResponse, error),
+) (string, error) {
 	fullSystem := systemPrompt
 	if jsonSchema != "" {
 		fullSystem += "\n\nJSON schema for your response:\n" + jsonSchema
@@ -330,9 +384,10 @@ func (d *Driver) CompleteWithTools(
 	const maxIter = 12
 	for iter := 0; iter < maxIter; iter++ {
 		req := &ChatCompletionRequest{
-			Model:       d.model,
-			Messages:    messages,
-			Temperature: temperature,
+			Model:           d.model,
+			Messages:        messages,
+			Temperature:     temperature,
+			ReasoningEffort: opts.ReasoningEffort,
 		}
 		if strings.TrimSpace(jsonSchema) != "" {
 			req.ResponseFormat = &ResponseFormat{
@@ -354,7 +409,7 @@ func (d *Driver) CompleteWithTools(
 			req.MaxTokens = opts.MaxTokens
 		}
 
-		resp, err := d.client.CreateChatCompletion(ctx, req)
+		resp, err := call(ctx, req)
 		if err != nil {
 			return "", fmt.Errorf("openai agent loop (iter %d): %w", iter, err)
 		}
@@ -376,7 +431,7 @@ func (d *Driver) CompleteWithTools(
 
 		choice := resp.Choices[0]
 
-		if choice.FinishReason != "tool_calls" {
+		if choice.FinishReason != "tool_calls" || len(choice.Message.ToolCalls) == 0 {
 			// Final response — record cumulative usage and return.
 			if r := ai.UsageRecorderFromContext(ctx); r != nil {
 				inputPerM, cachedPerM, outputPerM := CostPerMTokens(d.model)
@@ -467,6 +522,7 @@ func (d *Driver) buildChatCompletionRequest(systemPrompt, userPrompt, jsonSchema
 	if opts.MaxTokens > 0 {
 		chatReq.MaxTokens = opts.MaxTokens
 	}
+	chatReq.ReasoningEffort = opts.ReasoningEffort
 	return chatReq
 }
 
@@ -609,6 +665,24 @@ func parsedModelOrDefault(body json.RawMessage, fallback string) string {
 // rather than free.
 func CostPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
 	switch model {
+	// GPT-6 series
+	case ModelGPT62Astra:
+		return 8.00, 0.40, 40.00
+	case ModelGPT62Sol:
+		return 2.00, 0.10, 10.00
+	case ModelGPT61Terra:
+		return 1.00, 0.05, 5.00
+	case ModelGPT6Luna:
+		return 0.10, 0.01, 0.50
+
+	// GPT-5.6 series
+	case ModelGPT56Sol:
+		return 5.00, 0.50, 30.00
+	case ModelGPT56Terra:
+		return 2.00, 0.20, 12.00
+	case ModelGPT56Luna:
+		return 0.20, 0.02, 1.20
+
 	// GPT-5.5 series
 	case ModelGPT55:
 		return 5.00, 0.50, 30.00
@@ -699,12 +773,12 @@ func CostPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
 }
 
 // temperatureFor is the temperature to send model: the caller's, or nil for the model's
-// default. The GPT-5 family and the o-series reasoning models accept only their default and
+// default. The GPT-5 and GPT-6 families and the o-series reasoning models accept only their default and
 // answer any temperature with a 400, so none is sent to them; a caller asking those models for
 // determinism gets the default, as before.
 func temperatureFor(model string, opts ai.Options) *float64 {
 	m := strings.ToLower(model)
-	for _, prefix := range []string{"gpt-5", "o1", "o3", "o4"} {
+	for _, prefix := range []string{"gpt-5", "gpt-6", "o1", "o3", "o4"} {
 		if strings.HasPrefix(m, prefix) {
 			return nil
 		}

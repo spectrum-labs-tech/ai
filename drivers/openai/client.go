@@ -63,6 +63,16 @@ type ChatCompletionRequest struct {
 	ResponseFormat *ResponseFormat `json:"response_format,omitempty"`
 	Tools          []Tool          `json:"tools,omitempty"`
 	ToolChoice     string          `json:"tool_choice,omitempty"` // "auto", "none", "required"
+	// ReasoningEffort is empty for the model's default.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	// Stream and StreamOptions are set by StreamChatCompletion only.
+	Stream        bool           `json:"stream,omitempty"`
+	StreamOptions *StreamOptions `json:"stream_options,omitempty"`
+}
+
+// StreamOptions asks a streamed completion for its token usage, sent as a last chunk.
+type StreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }
 
 // Tool defines a callable function the model may invoke.

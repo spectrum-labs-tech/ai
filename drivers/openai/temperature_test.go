@@ -18,6 +18,7 @@ func TestTemperatureFor(t *testing.T) {
 		{"gpt-4.1-mini", nil, false},
 		// These accept only their default and reject any temperature with a 400.
 		{ModelGPT54Nano, &zero, false},
+		{ModelGPT6Luna, &zero, false},
 		{ModelGPT5, &zero, false},
 		{"o3-mini", &zero, false},
 		{"O4-mini", &zero, false},
