@@ -26,8 +26,8 @@ func TestNew_DefaultModel(t *testing.T) {
 	if !ok {
 		t.Fatal("expected *Driver type")
 	}
-	if d.model != "claude-sonnet-4-6" {
-		t.Errorf("model = %q, want %q", d.model, "claude-sonnet-4-6")
+	if d.model != ModelClaudeSonnet55 {
+		t.Errorf("model = %q, want %q", d.model, ModelClaudeSonnet55)
 	}
 }
 
@@ -41,8 +41,8 @@ func TestDriverName(t *testing.T) {
 	if got := p.ProviderName(); got != "anthropic" {
 		t.Errorf("ProviderName() = %q, want %q", got, "anthropic")
 	}
-	if got := p.ModelName(); got != "claude-sonnet-4-6" {
-		t.Errorf("ModelName() = %q, want %q", got, "claude-sonnet-4-6")
+	if got := p.ModelName(); got != ModelClaudeSonnet55 {
+		t.Errorf("ModelName() = %q, want %q", got, ModelClaudeSonnet55)
 	}
 }
 
@@ -103,7 +103,14 @@ func TestCostPerMTokens(t *testing.T) {
 		wantCacheReadPerM float64
 		wantOutputPerM    float64
 	}{
+		{ModelClaudeFable52, 8.00, 0.20, 40.00},
+		{ModelClaudeFable51, 10.00, 0.25, 50.00},
 		{ModelClaudeFable5, 10.00, 1.00, 50.00},
+		{ModelClaudeOpus55, 4.00, 0.20, 20.00},
+		{ModelClaudeOpus5, 5.00, 0.50, 25.00},
+		{ModelClaudeSonnet55, 2.00, 0.10, 10.00},
+		{ModelClaudeSonnet5, 2.00, 0.20, 10.00},
+		{ModelClaudeHaiku55, 0.10, 0.01, 0.50},
 		{ModelClaudeOpus48, 5.00, 0.50, 25.00},
 		{ModelClaudeOpus47, 5.00, 0.50, 25.00},
 		{ModelClaudeOpus46, 5.00, 0.50, 25.00},
@@ -214,6 +221,59 @@ func TestUnwrapMarkdownJSONFence(t *testing.T) {
 			got := unwrapMarkdownJSONFence(tc.in)
 			if got != tc.want {
 				t.Errorf("unwrapMarkdownJSONFence() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompletionUsage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		model      string
+		usage      anthropicUsage
+		wantPrompt int
+		wantCost   float64
+	}{
+		{
+			name:       "the three prompt parts add up and are priced apart",
+			model:      ModelClaudeSonnet55,
+			usage:      anthropicUsage{InputTokens: 1_000_000, CacheCreationInputTokens: 1_000_000, CacheReadInputTokens: 1_000_000, OutputTokens: 1_000_000},
+			wantPrompt: 3_000_000,
+			wantCost:   2.00 + 2.50 + 0.10 + 10.00,
+		},
+		{
+			name:       "haiku 5.5 at the long-prompt threshold",
+			model:      ModelClaudeHaiku55,
+			usage:      anthropicUsage{InputTokens: 40_000, CacheReadInputTokens: 60_000, OutputTokens: 1_000_000},
+			wantPrompt: 100_000,
+			wantCost:   0.004 + 0.0006 + 0.50,
+		},
+		{
+			name:       "haiku 5.5 over it, cache reads counted",
+			model:      ModelClaudeHaiku55,
+			usage:      anthropicUsage{InputTokens: 40_001, CacheReadInputTokens: 60_000, OutputTokens: 1_000_000},
+			wantPrompt: 100_001,
+			wantCost:   40_001.0/1e6*0.50 + 0.003 + 2.50,
+		},
+		{
+			name:       "unknown model",
+			model:      "claude-next",
+			usage:      anthropicUsage{InputTokens: 10, OutputTokens: 5},
+			wantPrompt: 10,
+			wantCost:   0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := completionUsage(tt.model, tt.usage)
+			if got.PromptTokens != tt.wantPrompt || got.TotalTokens != tt.wantPrompt+tt.usage.OutputTokens {
+				t.Errorf("prompt %d, total %d; want prompt %d", got.PromptTokens, got.TotalTokens, tt.wantPrompt)
+			}
+			if diff := got.Cost - tt.wantCost; diff > 1e-9 || diff < -1e-9 {
+				t.Errorf("cost = %v, want %v", got.Cost, tt.wantCost)
 			}
 		})
 	}

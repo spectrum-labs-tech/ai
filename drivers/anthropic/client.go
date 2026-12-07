@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/spectrum-labs-tech/ai"
 	"github.com/spectrum-labs-tech/ai/internal/httpretry"
 )
 
@@ -268,30 +269,62 @@ func (c *Client) setCommonHeaders(req *http.Request, isBatch bool) {
 }
 
 // CostPerMTokens returns input, cache-read, and output cost per million tokens
-// for a model at standard (non-batch) rates.
+// for a model at standard (non-batch) rates (checked against Anthropic's pricing page,
+// 2026-12-07). Claude Haiku 5.5's are for a prompt of up to 100,000 tokens; see
+// completionUsage for the rest.
 // Cache-write cost is inputPerM * 1.25 (5-min) or 2x (1-hour); callers compute it inline.
 // Returns 0, 0, 0 for unknown models — callers should treat zero cost as "not available".
 func CostPerMTokens(model string) (inputPerM, cacheReadPerM, outputPerM float64) {
 	switch model {
+	case ModelClaudeFable52:
+		return 8.00, 0.20, 40.00
+	case ModelClaudeFable51:
+		return 10.00, 0.25, 50.00
 	case ModelClaudeFable5:
 		return 10.00, 1.00, 50.00
-	case ModelClaudeOpus48:
-		return 5.00, 0.50, 25.00
-	case ModelClaudeOpus47:
-		return 5.00, 0.50, 25.00
-	case ModelClaudeOpus46:
-		return 5.00, 0.50, 25.00
-	case ModelClaudeOpus45:
+	case ModelClaudeOpus55:
+		return 4.00, 0.20, 20.00
+	case ModelClaudeOpus5, ModelClaudeOpus48, ModelClaudeOpus47, ModelClaudeOpus46, ModelClaudeOpus45:
 		return 5.00, 0.50, 25.00
 	case ModelClaudeOpus41:
 		return 15.00, 1.50, 75.00
-	case ModelClaudeSonnet46:
+	case ModelClaudeSonnet55:
+		return 2.00, 0.10, 10.00
+	case ModelClaudeSonnet5:
+		return 2.00, 0.20, 10.00
+	case ModelClaudeSonnet46, ModelClaudeSonnet45:
 		return 3.00, 0.30, 15.00
-	case ModelClaudeSonnet45:
-		return 3.00, 0.30, 15.00
+	case ModelClaudeHaiku55:
+		return 0.10, 0.01, 0.50
 	case ModelClaudeHaiku45:
 		return 1.00, 0.10, 5.00
 	default:
 		return 0, 0, 0
+	}
+}
+
+// haiku55LongPromptTokens is the prompt length above which Claude Haiku 5.5 bills a
+// request at five times its usual prices.
+const haiku55LongPromptTokens = 100_000
+
+// completionUsage is the token count and cost of one response. Anthropic reports the
+// prompt in three parts that do not overlap: input_tokens (not cached), tokens written to
+// the cache and tokens read from it. The prompt is their sum.
+func completionUsage(model string, u anthropicUsage) ai.CompletionUsage {
+	prompt := u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
+	inputPerM, cacheReadPerM, outputPerM := CostPerMTokens(model)
+	if model == ModelClaudeHaiku55 && prompt > haiku55LongPromptTokens {
+		inputPerM, cacheReadPerM, outputPerM = 5*inputPerM, 5*cacheReadPerM, 5*outputPerM
+	}
+	cost := float64(u.InputTokens)/1e6*inputPerM +
+		float64(u.CacheCreationInputTokens)/1e6*(inputPerM*1.25) +
+		float64(u.CacheReadInputTokens)/1e6*cacheReadPerM +
+		float64(u.OutputTokens)/1e6*outputPerM
+	return ai.CompletionUsage{
+		PromptTokens:     prompt,
+		CompletionTokens: u.OutputTokens,
+		TotalTokens:      prompt + u.OutputTokens,
+		CachedTokens:     u.CacheReadInputTokens,
+		Cost:             cost,
 	}
 }

@@ -37,7 +37,7 @@ func TestComplete_ParameterCompatibility(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "openai",
 		APIKey:   apiKey,
-		Model:    openai.ModelGPT5Nano,
+		Model:    openai.ModelGPT6Luna,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -89,7 +89,7 @@ func TestComplete_TemperatureDefault(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "openai",
 		APIKey:   apiKey,
-		Model:    openai.ModelGPT5Nano,
+		Model:    openai.ModelGPT6Luna,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)

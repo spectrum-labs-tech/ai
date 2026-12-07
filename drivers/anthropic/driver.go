@@ -12,15 +12,25 @@ import (
 )
 
 const (
-	ModelClaudeFable5        = "claude-fable-5"
-	ModelClaudeOpus48        = "claude-opus-4-8"
-	ModelClaudeOpus47        = "claude-opus-4-7"
-	ModelClaudeOpus46        = "claude-opus-4-6"
-	ModelClaudeOpus45        = "claude-opus-4-5-20251101"
-	ModelClaudeOpus41        = "claude-opus-4-1-20250805"
-	ModelClaudeSonnet46      = "claude-sonnet-4-6"
-	ModelClaudeSonnet45      = "claude-sonnet-4-5-20250929"
-	ModelClaudeHaiku45       = "claude-haiku-4-5-20251001"
+	// Current models.
+	ModelClaudeFable52  = "claude-fable-5-2"
+	ModelClaudeOpus55   = "claude-opus-5-5"
+	ModelClaudeSonnet55 = "claude-sonnet-5-5"
+	ModelClaudeHaiku55  = "claude-haiku-5-5"
+
+	// Earlier models, still served unless noted.
+	ModelClaudeFable51  = "claude-fable-5-1"
+	ModelClaudeFable5   = "claude-fable-5"
+	ModelClaudeOpus5    = "claude-opus-5"
+	ModelClaudeSonnet5  = "claude-sonnet-5"
+	ModelClaudeOpus48   = "claude-opus-4-8"
+	ModelClaudeOpus47   = "claude-opus-4-7"
+	ModelClaudeOpus46   = "claude-opus-4-6"
+	ModelClaudeOpus45   = "claude-opus-4-5-20251101"
+	ModelClaudeOpus41   = "claude-opus-4-1-20250805" // retired on the Claude API
+	ModelClaudeSonnet46 = "claude-sonnet-4-6"
+	ModelClaudeSonnet45 = "claude-sonnet-4-5-20250929" // retired on the Claude API
+	ModelClaudeHaiku45  = "claude-haiku-4-5-20251001"
 )
 
 func init() {
@@ -40,7 +50,7 @@ func New(cfg *ai.Config) (ai.Provider, error) {
 	}
 
 	if cfg.Model == "" {
-		cfg.Model = ModelClaudeSonnet46
+		cfg.Model = ModelClaudeSonnet55
 	}
 
 	baseURL := cfg.BaseURL
@@ -92,19 +102,7 @@ func (d *Driver) Complete(ctx context.Context, systemPrompt, userPrompt, jsonSch
 
 	// Record token usage via context if a recorder is present.
 	if r := ai.UsageRecorderFromContext(ctx); r != nil {
-		inputPerM, cacheReadPerM, outputPerM := CostPerMTokens(d.model)
-		uncached := resp.Usage.InputTokens - resp.Usage.CacheCreationInputTokens - resp.Usage.CacheReadInputTokens
-		cost := float64(uncached)/1e6*inputPerM +
-			float64(resp.Usage.CacheCreationInputTokens)/1e6*(inputPerM*1.25) +
-			float64(resp.Usage.CacheReadInputTokens)/1e6*cacheReadPerM +
-			float64(resp.Usage.OutputTokens)/1e6*outputPerM
-		r.Record(ai.CompletionUsage{
-			PromptTokens:     resp.Usage.InputTokens,
-			CompletionTokens: resp.Usage.OutputTokens,
-			TotalTokens:      resp.Usage.InputTokens + resp.Usage.OutputTokens,
-			CachedTokens:     resp.Usage.CacheReadInputTokens,
-			Cost:             cost,
-		})
+		r.Record(completionUsage(d.model, resp.Usage))
 	}
 
 	return text, nil
@@ -267,20 +265,8 @@ func parseAnthropicBatchResults(data []byte, model string) ([]ai.BatchResult, er
 			if row.Result.Message != nil {
 				result.Output = unwrapMarkdownJSONFence(extractTextContent(row.Result.Message.Content))
 				if row.Result.Message.Usage.InputTokens > 0 || row.Result.Message.Usage.OutputTokens > 0 {
-					inputPerM, cacheReadPerM, outputPerM := CostPerMTokens(model)
-					u := row.Result.Message.Usage
-					uncached := u.InputTokens - u.CacheCreationInputTokens - u.CacheReadInputTokens
-					cost := float64(uncached)/1e6*inputPerM +
-						float64(u.CacheCreationInputTokens)/1e6*(inputPerM*1.25) +
-						float64(u.CacheReadInputTokens)/1e6*cacheReadPerM +
-						float64(u.OutputTokens)/1e6*outputPerM
-					result.Usage = &ai.CompletionUsage{
-						PromptTokens:     u.InputTokens,
-						CompletionTokens: u.OutputTokens,
-						TotalTokens:      u.InputTokens + u.OutputTokens,
-						CachedTokens:     u.CacheReadInputTokens,
-						Cost:             cost,
-					}
+					usage := completionUsage(model, row.Result.Message.Usage)
+					result.Usage = &usage
 				}
 			}
 		case "errored":

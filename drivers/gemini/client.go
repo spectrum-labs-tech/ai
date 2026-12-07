@@ -116,8 +116,30 @@ type GeminiBatchMetadataObj struct {
 
 // GeminiBatchResponseObj holds either inline responses or a file name.
 type GeminiBatchResponseObj struct {
-	InlinedResponses []GeminiBatchResultEnvelope `json:"inlinedResponses,omitempty"`
-	ResponsesFile    string                      `json:"responsesFile,omitempty"`
+	InlinedResponses GeminiInlinedResponses `json:"inlinedResponses,omitempty"`
+	ResponsesFile    string                 `json:"responsesFile,omitempty"`
+}
+
+// GeminiInlinedResponses is the list of a batch's inline results. The API wraps the list in
+// an object of the same name ({"inlinedResponses": {"inlinedResponses": [...]}}); a bare
+// list is read too.
+type GeminiInlinedResponses []GeminiBatchResultEnvelope
+
+// UnmarshalJSON reads the list from either form.
+func (r *GeminiInlinedResponses) UnmarshalJSON(data []byte) error {
+	var list []GeminiBatchResultEnvelope
+	if err := json.Unmarshal(data, &list); err == nil {
+		*r = list
+		return nil
+	}
+	var wrapped struct {
+		InlinedResponses []GeminiBatchResultEnvelope `json:"inlinedResponses"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err != nil {
+		return err
+	}
+	*r = wrapped.InlinedResponses
+	return nil
 }
 
 // GeminiBatchResultEnvelope is one output item from a Gemini batch.

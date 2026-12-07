@@ -30,7 +30,7 @@ The `otium` driver targets an OpenAI-compatible endpoint and **requires** `Confi
 p, err := ai.New(&ai.Config{
     Provider: "openai",
     APIKey:   os.Getenv("OPENAI_API_KEY"),
-    Model:    "gpt-4o-mini",
+    Model:    openai.ModelGPT6Luna,
 })
 if err != nil {
     log.Fatal(err)
@@ -101,11 +101,51 @@ result, err := ap.CompleteWithTools(ctx, system, user, schema,
 )
 ```
 
+To show the answer while it is written, use `StreamingAgentProvider` (the OpenAI driver
+implements it). `StreamWithTools` is `CompleteWithTools` with callbacks: `Text` receives
+each piece of the answer as it arrives, and `Discard` says the text so far was not the
+answer (the model went on to call a tool), so the caller should drop it. The return value
+is the whole answer, as before.
+
+```go
+sp := p.(ai.StreamingAgentProvider)
+
+result, err := sp.StreamWithTools(ctx, system, user, schema, tools,
+    ai.Options{ReasoningEffort: "none"}, execTools,
+    ai.StreamCallbacks{
+        Text:    func(delta string) { fmt.Print(delta) },
+        Discard: func() { /* clear what was shown */ },
+    },
+)
+```
+
+`Options.ReasoningEffort` is passed to OpenAI as `reasoning_effort`. On Chat Completions,
+which the driver uses, the GPT-5.4 and later models take function tools only at `"none"`;
+left empty, the model's default applies and a tool call is refused. `gpt-6.2-sol` and
+`gpt-6.1-sol` take no tools on this endpoint at any effort.
+
+## Default models
+
+A driver created without `Config.Model` uses a current model of the tier it always has:
+the smallest for OpenAI and Gemini, the middle one for Anthropic and Otium.
+
+| Driver | Default |
+|---|---|
+| `drivers/openai` | `gpt-6-luna` |
+| `drivers/anthropic` | `claude-sonnet-5-5` |
+| `drivers/gemini` | `gemini-3.5-flash-lite` |
+| `drivers/otium` | `otium-medium` |
+
+Each driver's price table (used for `CompletionUsage.Cost`) was last checked against the
+provider's pricing page on 2026-12-07. Costs are at standard rates: batch discounts and
+long-context surcharges are not applied, except Claude Haiku 5.5's higher price for
+prompts over 100,000 tokens.
+
 ## Drivers
 
 | Import path | Provider | Complete | Batch | Agent (tool loop) | Vision |
 |---|---|:---:|:---:|:---:|:---:|
-| `drivers/openai` | OpenAI | ✅ | ✅ | ✅ | ✅ |
+| `drivers/openai` | OpenAI | ✅ | ✅ | ✅ (and streamed) | ✅ |
 | `drivers/anthropic` | Anthropic | ✅ | ✅ | ❌ | ❌ |
 | `drivers/gemini` | Google Gemini | ✅ | ✅ | ❌ | ❌ |
 | `drivers/otium` | Otium (OpenAI-compatible) | ✅ | ✅ | ❌ | ✅ |
@@ -119,7 +159,7 @@ Agent and vision support for Anthropic and Gemini are not yet implemented.
 ```go
 factory := ai.NewProviderFactory("openai", os.Getenv("OPENAI_API_KEY"))
 
-bp, err := factory("gpt-4.1-mini")
+bp, err := factory(openai.ModelGPT6Luna)
 ```
 
 ## Testing
@@ -138,7 +178,8 @@ go test -tags=paid_integration ./...
 
 ## Roadmap
 
-- **Streaming (`StreamProvider`)** — a fourth optional interface for token-by-token streaming. Designed to support a split-stream pattern where structured JSON output is embedded in the stream between sentinel tokens (`__JSON_START__` / `__JSON_END__`), letting callers pipe narrative text to a UI while still parsing a structured result at the end — without a second round trip.
+- **Streaming for the other drivers** — only OpenAI implements `StreamingAgentProvider`.
+- **OpenAI Responses API** — the only way to use tools with `gpt-6.2-sol` and `gpt-6.1-sol`.
 - **Agent and vision support** for Anthropic and Gemini drivers.
 - **Driver support for self-hosted inference** (e.g., vLLM, Ollama).
 

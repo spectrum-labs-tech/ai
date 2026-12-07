@@ -19,6 +19,7 @@ const (
 	// run CompleteWithTools. gpt-6-sol, gpt-6.1-terra and gpt-6-luna do, at effort "none"
 	// (checked 2026-12-07, TestStreamWithTools_Paid).
 	ModelGPT62Astra = "gpt-6.2-astra"
+	ModelGPT6Astra  = "gpt-6-astra"
 	ModelGPT62Sol   = "gpt-6.2-sol"
 	ModelGPT61Sol   = "gpt-6.1-sol"
 	ModelGPT6Sol    = "gpt-6-sol"
@@ -47,7 +48,8 @@ const (
 	// GPT-5.1 series
 	ModelGPT51 = "gpt-5.1"
 
-	// GPT-5 series
+	// GPT-5 series. OpenAI shuts these four down on 2026-12-11; gpt-6-luna replaces
+	// gpt-5-nano, gpt-6.1-terra gpt-5-mini, gpt-6.2-sol the other two.
 	ModelGPT5     = "gpt-5"
 	ModelGPT5Pro  = "gpt-5-pro"
 	ModelGPT5Mini = "gpt-5-mini"
@@ -103,7 +105,7 @@ func New(cfg *ai.Config) (ai.Provider, error) {
 	}
 
 	if cfg.Model == "" {
-		cfg.Model = ModelGPT5Nano
+		cfg.Model = ModelGPT6Luna
 	}
 
 	baseURL := cfg.BaseURL
@@ -120,7 +122,8 @@ func New(cfg *ai.Config) (ai.Provider, error) {
 // Complete sends a chat completion request to OpenAI and returns the raw JSON content string.
 func (d *Driver) Complete(ctx context.Context, systemPrompt, userPrompt, jsonSchema string, opts ai.Options) (string, error) {
 	// Estimate token size and refuse if too large.
-	// gpt-5-nano has 272k input limit; we target 240k to leave buffer for response.
+	// The GPT-6 models charge long-context rates above 272k input tokens; 240k keeps a
+	// request under that with room for the response.
 	totalTokens := (len(systemPrompt) + len(userPrompt)) / 4
 	if totalTokens > 240000 {
 		return "", fmt.Errorf("openai: request too large (~%d tokens); reduce prompt size", totalTokens)
@@ -667,7 +670,9 @@ func parsedModelOrDefault(body json.RawMessage, fallback string) string {
 }
 
 // CostPerMTokens returns input/cached/output cost per million tokens for a model
-// at standard (non-batch) short-context rates.
+// at standard (non-batch) short-context rates (checked against OpenAI's pricing page,
+// 2026-12-07). A request over 272k input tokens costs more on the GPT-5.4 and later
+// flagship models; that is not modelled here.
 // Returns 0, 0, 0 for unknown models — callers should treat zero cost as "not available"
 // rather than free.
 func CostPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
@@ -675,6 +680,8 @@ func CostPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
 	// GPT-6 series
 	case ModelGPT62Astra:
 		return 8.00, 0.40, 40.00
+	case ModelGPT6Astra:
+		return 10.00, 1.00, 50.00
 	case ModelGPT62Sol, ModelGPT61Sol:
 		return 2.00, 0.10, 10.00
 	case ModelGPT6Sol:

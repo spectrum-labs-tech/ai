@@ -12,13 +12,24 @@ import (
 )
 
 const (
-	ModelGemini35Flash                 = "gemini-3.5-flash"
+	// Gemini 4, strongest first.
+	ModelGemini4Carbon   = "gemini-4-carbon"
+	ModelGemini4Neon     = "gemini-4-neon"
+	ModelGemini4Hydrogen = "gemini-4-hydrogen"
+
+	ModelGemini38Flash     = "gemini-3.8-flash"
+	ModelGemini36Flash     = "gemini-3.6-flash"
+	ModelGemini35FlashLite = "gemini-3.5-flash-lite"
+
+	// ModelGemini35Flash is served by gemini-3.6-flash: Google routes its requests there.
+	ModelGemini35Flash = "gemini-3.5-flash"
+	// ModelGemini31FlashLite shuts down on 2027-05-07; gemini-3.5-flash-lite replaces it.
 	ModelGemini31FlashLite             = "gemini-3.1-flash-lite"
 	ModelGemini31ProPreview            = "gemini-3.1-pro-preview"
 	ModelGemini31ProPreviewCustomTools = "gemini-3.1-pro-preview-customtools"
 )
 
-const defaultModel = ModelGemini31FlashLite
+const defaultModel = ModelGemini35FlashLite
 
 func init() {
 	ai.Register("gemini", New)
@@ -222,7 +233,7 @@ func (d *Driver) GetBatchResults(ctx context.Context, batchID string) ([]ai.Batc
 }
 
 func estimateCost(model string, promptTokens, completionTokens, cachedTokens int) float64 {
-	inputPerM, cachedPerM, outputPerM := costPerMTokens(model)
+	inputPerM, cachedPerM, outputPerM := costPerMTokens(model, time.Now())
 	uncached := promptTokens - cachedTokens
 	if uncached < 0 {
 		uncached = 0
@@ -285,11 +296,12 @@ func mapGeminiBatch(op *GeminiBatchOperation, model string) *ai.BatchJob {
 		raw = b
 	}
 
+	status := batchStatus(op.Metadata.State)
 	job := &ai.BatchJob{
 		ID:               op.Name,
 		Provider:         "gemini",
 		Model:            model,
-		Status:           op.Metadata.State,
+		Status:           status,
 		Done:             op.Done,
 		OutputFileID:     op.Response.ResponsesFile,
 		ResultInline:     len(op.Response.InlinedResponses) > 0,
@@ -297,16 +309,37 @@ func mapGeminiBatch(op *GeminiBatchOperation, model string) *ai.BatchJob {
 	}
 	now := time.Now().UTC()
 	job.CreatedAt = &now
-	if op.Done && op.Metadata.State == "JOB_STATE_SUCCEEDED" {
-		job.CompletedAt = &now
-	}
-	if op.Done && op.Metadata.State == "JOB_STATE_FAILED" {
-		job.FailedAt = &now
-	}
-	if op.Done && op.Metadata.State == "JOB_STATE_CANCELLED" {
-		job.CancelledAt = &now
+	if op.Done {
+		switch status {
+		case "completed":
+			job.CompletedAt = &now
+		case "failed":
+			job.FailedAt = &now
+		case "cancelled":
+			job.CancelledAt = &now
+		}
 	}
 	return job
+}
+
+// batchStatus names a batch's state as the other drivers do. The API has reported states
+// as both BATCH_STATE_* and JOB_STATE_*; a state not known here is passed through.
+func batchStatus(state string) string {
+	name := strings.TrimPrefix(strings.TrimPrefix(state, "BATCH_STATE_"), "JOB_STATE_")
+	switch name {
+	case "PENDING", "RUNNING":
+		return "in_progress"
+	case "SUCCEEDED":
+		return "completed"
+	case "FAILED":
+		return "failed"
+	case "CANCELLED":
+		return "cancelled"
+	case "EXPIRED":
+		return "expired"
+	default:
+		return state
+	}
 }
 
 func parseGeminiBatchFile(data []byte) ([]ai.BatchResult, error) {
@@ -372,13 +405,29 @@ func mapGeminiBatchEnvelope(env GeminiBatchResultEnvelope, raw []byte) (ai.Batch
 	return result, nil
 }
 
+// flashPriceRise is when gemini-3.6-flash and gemini-3.8-flash leave their introductory
+// prices and double.
+var flashPriceRise = time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+
 // costPerMTokens returns input/cached/output cost per million tokens at standard
-// short-context rates. Pro models have a 2x rate above 200k tokens.
+// short-context rates for a request made at the given time (checked against Google's
+// pricing page, 2026-12-07). Pro models have a 2x rate above 200k tokens.
 // Returns 0, 0, 0 for unknown models.
-func costPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
+func costPerMTokens(model string, at time.Time) (inputPerM, cachedPerM, outputPerM float64) {
 	switch model {
-	case ModelGemini35Flash:
-		return 1.50, 0.15, 9.00
+	case ModelGemini4Carbon:
+		return 4.00, 0.20, 20.00
+	case ModelGemini4Neon:
+		return 3.00, 0.15, 15.00
+	case ModelGemini4Hydrogen:
+		return 1.50, 0.075, 7.50
+	case ModelGemini38Flash, ModelGemini36Flash, ModelGemini35Flash:
+		if at.Before(flashPriceRise) {
+			return 0.75, 0.075, 3.75
+		}
+		return 1.50, 0.15, 7.50
+	case ModelGemini35FlashLite:
+		return 0.30, 0.03, 2.50
 	case ModelGemini31FlashLite:
 		return 0.25, 0.025, 1.50
 	case ModelGemini31ProPreview, ModelGemini31ProPreviewCustomTools:

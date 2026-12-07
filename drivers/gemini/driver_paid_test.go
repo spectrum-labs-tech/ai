@@ -23,7 +23,7 @@ func TestComplete_JSONSchema(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -67,7 +67,7 @@ func TestComplete_NoSchema(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -100,7 +100,7 @@ func TestBatch_SubmitAndPoll(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -197,7 +197,7 @@ func TestBatch_DuplicateCustomID(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -228,7 +228,7 @@ func TestBatch_EmptyRequests(t *testing.T) {
 	provider, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("create provider: %v", err)
@@ -254,7 +254,7 @@ func TestDriverRegistered(t *testing.T) {
 	p, err := ai.New(&ai.Config{
 		Provider: "gemini",
 		APIKey:   apiKey,
-		Model:    gemini.ModelGemini31FlashLite,
+		Model:    gemini.ModelGemini35FlashLite,
 	})
 	if err != nil {
 		t.Fatalf("ai.New: %v", err)
@@ -265,8 +265,8 @@ func TestDriverRegistered(t *testing.T) {
 		t.Errorf("ProviderName() = %q, want %q", name, "gemini")
 	}
 
-	if model := p.ModelName(); model != gemini.ModelGemini31FlashLite {
-		t.Errorf("ModelName() = %q, want %q", model, gemini.ModelGemini31FlashLite)
+	if model := p.ModelName(); model != gemini.ModelGemini35FlashLite {
+		t.Errorf("ModelName() = %q, want %q", model, gemini.ModelGemini35FlashLite)
 	}
 
 	if _, ok := p.(ai.BatchProvider); !ok {
