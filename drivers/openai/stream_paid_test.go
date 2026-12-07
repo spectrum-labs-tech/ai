@@ -32,11 +32,12 @@ func TestStreamWithTools_Paid(t *testing.T) {
 	}{
 		{openai.ModelGPT6Luna, "none"},
 		{openai.ModelGPT61Terra, "none"},
-		{openai.ModelGPT62Sol, "low"}, // rejects none
+		// Not gpt-6.2-sol or gpt-6.1-sol: they refuse function tools on this endpoint.
+		{openai.ModelGPT6Sol, "none"},
 		{openai.ModelGPT56Luna, "none"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.model, func(t *testing.T) {
+		t.Run(tt.model+"/"+tt.effort, func(t *testing.T) {
 			t.Parallel()
 
 			provider, err := ai.New(&ai.Config{Provider: "openai", APIKey: apiKey, Model: tt.model})

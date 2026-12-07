@@ -13,8 +13,15 @@ import (
 
 const (
 	// GPT-6 series (latest). Astra is the flagship, then Sol, Terra and Luna, the smallest.
+	//
+	// On Chat Completions, which this driver uses, gpt-6.2-sol and gpt-6.1-sol take no
+	// function tools at any reasoning effort (they need the Responses API), so they cannot
+	// run CompleteWithTools. gpt-6-sol, gpt-6.1-terra and gpt-6-luna do, at effort "none"
+	// (checked 2026-12-07, TestStreamWithTools_Paid).
 	ModelGPT62Astra = "gpt-6.2-astra"
 	ModelGPT62Sol   = "gpt-6.2-sol"
+	ModelGPT61Sol   = "gpt-6.1-sol"
+	ModelGPT6Sol    = "gpt-6-sol"
 	ModelGPT61Terra = "gpt-6.1-terra"
 	ModelGPT6Luna   = "gpt-6-luna"
 
@@ -668,8 +675,10 @@ func CostPerMTokens(model string) (inputPerM, cachedPerM, outputPerM float64) {
 	// GPT-6 series
 	case ModelGPT62Astra:
 		return 8.00, 0.40, 40.00
-	case ModelGPT62Sol:
+	case ModelGPT62Sol, ModelGPT61Sol:
 		return 2.00, 0.10, 10.00
+	case ModelGPT6Sol:
+		return 2.00, 0.20, 10.00
 	case ModelGPT61Terra:
 		return 1.00, 0.05, 5.00
 	case ModelGPT6Luna:
