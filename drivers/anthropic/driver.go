@@ -86,23 +86,34 @@ func (d *Driver) Complete(ctx context.Context, systemPrompt, userPrompt, jsonSch
 			{Role: "user", Content: userPrompt},
 		},
 	}
+	if opts.ReasoningEffort != "" && opts.ReasoningEffort != "none" {
+		req.OutputConfig = &outputConfig{Effort: opts.ReasoningEffort}
+	}
 
 	resp, err := d.client.CreateMessage(ctx, req)
 	if err != nil {
 		return "", fmt.Errorf("anthropic API call failed: %w", err)
 	}
 
+	// Record token usage via context if a recorder is present: a refused or truncated
+	// response is billed too.
+	if r := ai.UsageRecorderFromContext(ctx); r != nil {
+		r.Record(completionUsage(d.model, resp.Usage))
+	}
+
+	switch resp.StopReason {
+	case "refusal":
+		return "", fmt.Errorf("anthropic: %w", ai.ErrRefused)
+	case "max_tokens":
+		return "", fmt.Errorf("anthropic: %w (max_tokens %d)", ai.ErrTruncated, maxTokens)
+	}
+
 	text := extractTextContent(resp.Content)
 	if text == "" {
-		return "", fmt.Errorf("anthropic: no text content in response")
+		return "", fmt.Errorf("anthropic: no text content in response (stop reason %q)", resp.StopReason)
 	}
 	if jsonSchema != "" {
 		text = unwrapMarkdownJSONFence(text)
-	}
-
-	// Record token usage via context if a recorder is present.
-	if r := ai.UsageRecorderFromContext(ctx); r != nil {
-		r.Record(completionUsage(d.model, resp.Usage))
 	}
 
 	return text, nil

@@ -44,10 +44,16 @@ func NewClient(apiKey, baseURL string, maxRetries int) *Client {
 
 // messageRequest is the Anthropic Messages API request body.
 type messageRequest struct {
-	Model     string        `json:"model"`
-	MaxTokens int           `json:"max_tokens"`
-	System    []systemBlock `json:"system,omitempty"`
-	Messages  []messageItem `json:"messages"`
+	Model        string        `json:"model"`
+	MaxTokens    int           `json:"max_tokens"`
+	System       []systemBlock `json:"system,omitempty"`
+	Messages     []messageItem `json:"messages"`
+	OutputConfig *outputConfig `json:"output_config,omitempty"`
+}
+
+// outputConfig carries output settings such as the effort level.
+type outputConfig struct {
+	Effort string `json:"effort,omitempty"`
 }
 
 // messageItem is one turn in the messages array.
@@ -77,6 +83,8 @@ type messageResponse struct {
 	Content []contentBlock `json:"content"`
 	Model   string         `json:"model"`
 	Usage   anthropicUsage `json:"usage"`
+	// StopReason says why the model stopped: end_turn, max_tokens, refusal and others.
+	StopReason string `json:"stop_reason"`
 }
 
 // contentBlock is one element of the content array in a message response.

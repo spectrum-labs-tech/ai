@@ -122,7 +122,21 @@ result, err := sp.StreamWithTools(ctx, system, user, schema, tools,
 `Options.ReasoningEffort` is passed to OpenAI as `reasoning_effort`. On Chat Completions,
 which the driver uses, the GPT-5.4 and later models take function tools only at `"none"`;
 left empty, the model's default applies and a tool call is refused. `gpt-6.2-sol` and
-`gpt-6.1-sol` take no tools on this endpoint at any effort.
+`gpt-6.1-sol` take no tools on this endpoint at any effort. Anthropic gets it as
+`output_config.effort` (`"low"` to `"max"`); `"none"` sends nothing there.
+
+## Errors
+
+`Complete` wraps two sentinel errors for answers that are not usable, so callers can tell them
+from a failed call with `errors.Is`:
+
+- `ai.ErrRefused`: the model declined the request. Retrying the same prompt is usually refused
+  again.
+- `ai.ErrTruncated`: the answer hit the output token limit and is incomplete. Raise
+  `Options.MaxTokens` rather than retrying at the same limit.
+
+The Anthropic driver reports both from the response's stop reason; token usage is still recorded
+for them, as both are billed.
 
 ## Default models
 

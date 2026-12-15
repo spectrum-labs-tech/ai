@@ -14,6 +14,16 @@ import (
 // Callers should treat this the same as an expired batch and reset entities.
 var ErrBatchOutputExpired = errors.New("batch output file expired or unavailable")
 
+// ErrRefused is returned (wrapped) by Complete when the model declined the request: the
+// provider reported a refusal rather than an answer. Retrying the same request will usually be
+// refused again.
+var ErrRefused = errors.New("the model declined the request")
+
+// ErrTruncated is returned (wrapped) by Complete when the answer was cut off at the output
+// token limit (Options.MaxTokens or the driver's default), so the text is incomplete. Raise the
+// limit rather than retrying at the same one.
+var ErrTruncated = errors.New("the response reached the output token limit")
+
 // Provider is the generic interface for AI completions with structured output.
 // Implementations must be safe for concurrent use.
 type Provider interface {
@@ -67,7 +77,8 @@ type Options struct {
 
 	// ReasoningEffort is how much the model reasons before answering ("none", "low",
 	// "medium", "high"; the values a model accepts are the provider's). Empty sends none,
-	// leaving the model's default. Drivers without such a setting ignore it.
+	// leaving the model's default. Drivers without such a setting ignore it. Anthropic sends
+	// it as output_config.effort ("low" to "max") and ignores "none".
 	ReasoningEffort string
 }
 
