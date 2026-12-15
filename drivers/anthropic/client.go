@@ -49,7 +49,12 @@ type messageRequest struct {
 	System       []systemBlock `json:"system,omitempty"`
 	Messages     []messageItem `json:"messages"`
 	OutputConfig *outputConfig `json:"output_config,omitempty"`
+	// Fallbacks is "default" to let a fallback model answer a declined request.
+	Fallbacks string `json:"fallbacks,omitempty"`
 }
+
+// fallbackBeta is the beta that the fallbacks "default" form needs.
+const fallbackBeta = "server-side-fallback-2026-07-01"
 
 // outputConfig carries output settings such as the effort level.
 type outputConfig struct {
@@ -208,6 +213,9 @@ func (c *Client) doMessageJSON(ctx context.Context, payload *messageRequest) (*m
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	c.setCommonHeaders(req, false)
+	if payload.Fallbacks != "" {
+		req.Header.Set("anthropic-beta", fallbackBeta)
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -329,6 +337,7 @@ func completionUsage(model string, u anthropicUsage) ai.CompletionUsage {
 		float64(u.CacheReadInputTokens)/1e6*cacheReadPerM +
 		float64(u.OutputTokens)/1e6*outputPerM
 	return ai.CompletionUsage{
+		Model:            model,
 		PromptTokens:     prompt,
 		CompletionTokens: u.OutputTokens,
 		TotalTokens:      prompt + u.OutputTokens,

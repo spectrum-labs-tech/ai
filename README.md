@@ -138,6 +138,10 @@ from a failed call with `errors.Is`:
 The Anthropic driver reports both from the response's stop reason; token usage is still recorded
 for them, as both are billed.
 
+`Options.Fallback` lets the provider answer a declined request with a fallback model in the same
+call (Anthropic: `fallbacks: "default"`). `CompletionUsage.Model` names the model that answered;
+`ErrRefused` then means the fallback declined too.
+
 ## Default models
 
 A driver created without `Config.Model` uses a current model of the tier it always has:

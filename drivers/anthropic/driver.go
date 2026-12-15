@@ -89,6 +89,9 @@ func (d *Driver) Complete(ctx context.Context, systemPrompt, userPrompt, jsonSch
 	if opts.ReasoningEffort != "" && opts.ReasoningEffort != "none" {
 		req.OutputConfig = &outputConfig{Effort: opts.ReasoningEffort}
 	}
+	if opts.Fallback {
+		req.Fallbacks = "default"
+	}
 
 	resp, err := d.client.CreateMessage(ctx, req)
 	if err != nil {
@@ -96,9 +99,13 @@ func (d *Driver) Complete(ctx context.Context, systemPrompt, userPrompt, jsonSch
 	}
 
 	// Record token usage via context if a recorder is present: a refused or truncated
-	// response is billed too.
+	// response is billed too. A fallback model, when one answered, is named and priced.
 	if r := ai.UsageRecorderFromContext(ctx); r != nil {
-		r.Record(completionUsage(d.model, resp.Usage))
+		served := resp.Model
+		if served == "" {
+			served = d.model
+		}
+		r.Record(completionUsage(served, resp.Usage))
 	}
 
 	switch resp.StopReason {

@@ -80,6 +80,12 @@ type Options struct {
 	// leaving the model's default. Drivers without such a setting ignore it. Anthropic sends
 	// it as output_config.effort ("low" to "max") and ignores "none".
 	ReasoningEffort string
+
+	// Fallback lets the provider answer a request its model declines with a fallback model,
+	// within the same call. Anthropic sends fallbacks "default" (the model's server-defined
+	// fallback; a model without one answers alone). CompletionUsage.Model says which model
+	// answered. Drivers without server-side fallback ignore it.
+	Fallback bool
 }
 
 // BatchRequest is one structured completion request inside an asynchronous batch.

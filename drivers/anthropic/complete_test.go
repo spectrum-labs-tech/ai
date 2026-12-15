@@ -15,8 +15,18 @@ import (
 // request it received.
 func fakeMessages(t *testing.T, stopReason, text string) (*Driver, *map[string]any) {
 	t.Helper()
+	d, got, _ := fakeServer(t, stopReason, text, "m")
+	return d, got
+}
+
+// fakeServer is fakeMessages that also names the answering model and hands back the
+// request's beta header.
+func fakeServer(t *testing.T, stopReason, text, model string) (*Driver, *map[string]any, *string) {
+	t.Helper()
 	var got map[string]any
+	var beta string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		beta = r.Header.Get("anthropic-beta")
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
@@ -25,7 +35,7 @@ func fakeMessages(t *testing.T, stopReason, text string) (*Driver, *map[string]a
 			content = append(content, map[string]any{"type": "text", "text": text})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": "msg_1", "type": "message", "role": "assistant", "model": "m",
+			"id": "msg_1", "type": "message", "role": "assistant", "model": model,
 			"content": content, "stop_reason": stopReason,
 			"usage": map[string]any{"input_tokens": 10, "output_tokens": 5},
 		})
@@ -35,7 +45,7 @@ func fakeMessages(t *testing.T, stopReason, text string) (*Driver, *map[string]a
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p.(*Driver), &got
+	return p.(*Driver), &got, &beta
 }
 
 func TestCompleteSendsEffort(t *testing.T) {
@@ -93,4 +103,28 @@ func mustJSON(v any) string {
 		panic(err)
 	}
 	return string(b)
+}
+
+func TestCompleteFallback(t *testing.T) {
+	t.Parallel()
+	d, got, beta := fakeServer(t, "end_turn", "rescued", ModelClaudeOpus48)
+	rec := &ai.UsageRecorder{}
+	text, err := d.Complete(ai.WithUsageRecorder(context.Background(), rec), "sys", "user", "", ai.Options{Fallback: true})
+	if err != nil || text != "rescued" {
+		t.Fatalf("Complete = %q, %v", text, err)
+	}
+	if (*got)["fallbacks"] != "default" || *beta != fallbackBeta {
+		t.Errorf("fallbacks = %v, beta = %q", (*got)["fallbacks"], *beta)
+	}
+	if u := rec.Usage(); u == nil || u.Model != ModelClaudeOpus48 {
+		t.Errorf("usage = %+v, want the answering model", u)
+	}
+
+	d, got, beta = fakeServer(t, "end_turn", "plain", ModelClaudeOpus55)
+	if _, err := d.Complete(context.Background(), "sys", "user", "", ai.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (*got)["fallbacks"]; ok || *beta != "" {
+		t.Errorf("without Fallback: fallbacks %v, beta %q", (*got)["fallbacks"], *beta)
+	}
 }

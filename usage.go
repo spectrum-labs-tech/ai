@@ -9,6 +9,9 @@ type usageKey struct{}
 
 // CompletionUsage holds token usage and cost from a provider completion call.
 type CompletionUsage struct {
+	// Model is the model that produced the answer, which may be a fallback (see
+	// Options.Fallback). Empty when the driver does not report it.
+	Model            string
 	PromptTokens     int
 	CompletionTokens int
 	TotalTokens      int
