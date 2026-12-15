@@ -172,6 +172,11 @@ type Config struct {
 	// MaxRetries is the number of retry attempts on transient errors (429, 5xx).
 	// Zero uses the default (3). Set to -1 to disable retries.
 	MaxRetries int
+
+	// Timeout bounds each Complete request, retries included. Zero uses the driver's default
+	// (60 seconds for Anthropic); a long, high-effort completion needs more. The context's
+	// deadline applies as well. Drivers without their own HTTP timeout ignore it.
+	Timeout time.Duration
 }
 
 // Schema defines the prompt template and JSON schema for a completion task.

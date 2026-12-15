@@ -58,10 +58,11 @@ func New(cfg *ai.Config) (ai.Provider, error) {
 		baseURL = "https://api.anthropic.com/v1"
 	}
 
-	return &Driver{
-		client: NewClient(cfg.APIKey, baseURL, cfg.MaxRetries),
-		model:  cfg.Model,
-	}, nil
+	client := NewClient(cfg.APIKey, baseURL, cfg.MaxRetries)
+	if cfg.Timeout > 0 {
+		client.httpClient.Timeout = cfg.Timeout
+	}
+	return &Driver{client: client, model: cfg.Model}, nil
 }
 
 // Complete sends a single message to Anthropic and returns the text content.

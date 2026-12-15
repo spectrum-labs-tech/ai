@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/spectrum-labs-tech/ai"
 )
@@ -126,5 +127,20 @@ func TestCompleteFallback(t *testing.T) {
 	}
 	if _, ok := (*got)["fallbacks"]; ok || *beta != "" {
 		t.Errorf("without Fallback: fallbacks %v, beta %q", (*got)["fallbacks"], *beta)
+	}
+}
+
+func TestTimeoutConfig(t *testing.T) {
+	t.Parallel()
+	p, err := New(&ai.Config{APIKey: "k", Timeout: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.(*Driver).client.httpClient.Timeout; got != 10*time.Minute {
+		t.Errorf("timeout = %v, want 10m", got)
+	}
+	p, _ = New(&ai.Config{APIKey: "k"})
+	if got := p.(*Driver).client.httpClient.Timeout; got != 60*time.Second {
+		t.Errorf("default timeout = %v, want 60s", got)
 	}
 }
